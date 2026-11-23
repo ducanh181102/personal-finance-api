@@ -236,6 +236,8 @@ Tạo khóa mã hóa bằng `openssl rand -base64 32` và lưu kết quả vào 
 - Với người dùng đã bật quy tắc chuyển nội bộ, mô tả `Momo`, `Msb` hoặc mô tả MoMo có số điện thoại và mã nạp/rút đúng chiều sẽ ghi chuyển ví. Cần có đúng một ví đối ứng đang hoạt động với tên tương ứng.
 - Email khoản chi và chuyển ví dùng cấu hình SMTP chung. Backend gửi sau khi database lưu thành công. Lỗi SMTP được ghi vào log và email không tự gửi lại.
 
+Đã xác nhận email thông báo ví Timo đến hộp thư qua Amazon SES trên bản triển khai thực tế.
+
 ## Sơ đồ quan hệ dữ liệu
 
 ```mermaid

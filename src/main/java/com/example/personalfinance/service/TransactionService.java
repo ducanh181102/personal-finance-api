@@ -75,7 +75,24 @@ public class TransactionService {
         // vì đây là giao dịch đảo chiều để sửa lịch sử thanh toán nợ.
         Account account = source == TransactionSource.DEBT_PAYMENT_REVERSAL ? accountService.getAccountById(accountId) : accountService.getActiveAccountById(accountId);
         Category category = categoryService.getActiveCategoryById(categoryId);
+        return saveTransaction(account, category, type, amount, note, transactionDate, source, null);
+    }
 
+    boolean hasRecordedTimoTransaction(int accountId, long cassoId) {
+        return transactionRepository.existsByAccountIdAndCassoTransactionId(accountId, cassoId);
+    }
+
+    // Webhook đã xác thực và kiểm tra trùng trước khi chọn cách ghi.
+    void recordTimoTransaction(Account account, long cassoId, BigDecimal amount, TransactionType type,
+                               String note, LocalDateTime transactionDate) {
+        Category category = categoryService.getOrCreateTimoCategory(account.getUser(), type, note);
+        saveTransaction(account, category, type, amount, note, transactionDate,
+                TransactionSource.CASSO, cassoId);
+    }
+
+    private Transaction saveTransaction(Account account, Category category, TransactionType type, BigDecimal amount,
+                                        String note, LocalDateTime transactionDate, TransactionSource source,
+                                        Long cassoId) {
         // Nghiệp vụ: kiểm tra account và category phải thuộc cùng 1 user
         if (account.getUser().getId() != category.getUser().getId())
             throw new IllegalArgumentException("Không cho giao dịch dùng category của user khác.");
@@ -84,7 +101,7 @@ public class TransactionService {
         }
         if (category.getType() != type)
             throw new IllegalArgumentException("Loại danh mục phải trùng với loại giao dịch.");
-        Transaction transaction = new Transaction(account, type, amount, transactionDate, note, category, source);
+        Transaction transaction = new Transaction(account, type, amount, transactionDate, note, category, source, cassoId);
         return transactionRepository.save(transaction);
     }
 

@@ -69,6 +69,27 @@ public class TransferService {
         return transferRepository.save(transfer);
     }
 
+    boolean hasRecordedTimoTransfer(int accountId, long cassoId) {
+        return transferRepository.existsByTimoAccountAndCassoId(accountId, cassoId);
+    }
+
+    void recordTimoTransfer(Account fromAccount,
+                            Account toAccount,
+                            BigDecimal amount,
+                            LocalDateTime transferDate,
+                            String note, long cassoId) {
+        Transfer transfer = new Transfer(
+                fromAccount,
+                toAccount,
+                amount,
+                transferDate,
+                note,
+                cassoId
+        );
+
+        transferRepository.save(transfer);
+    }
+
     @Transactional
     public void deleteTransferById(int id) {
         Transfer transfer = getTransferById(id);

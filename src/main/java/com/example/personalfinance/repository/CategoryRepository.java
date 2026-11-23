@@ -19,6 +19,15 @@ public interface CategoryRepository extends JpaRepository<Category, Integer> {
             int userId
     );
 
+    Optional<Category> findFirstByNameAndTypeAndUserIdAndIsSystemCategoryAndStatusOrderByIdAsc(
+            String name,
+            TransactionType transactionType,
+            int userId,
+            boolean systemCategory,
+            CategoryStatus status
+    );
+
+
     boolean existsByNameAndTypeAndUserIdAndIsSystemCategoryTrue(
             String name,
             TransactionType transactionType,

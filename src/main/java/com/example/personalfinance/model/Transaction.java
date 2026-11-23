@@ -8,7 +8,8 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Entity
-@Table(name = "transactions")
+@Table(name = "transactions", uniqueConstraints = @UniqueConstraint(
+        name = "uk_transaction_account_casso", columnNames = {"account_id", "casso_transaction_id"}))
 public class Transaction {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -34,11 +35,20 @@ public class Transaction {
     @Column(nullable = false, length = 30)
     private TransactionSource source = TransactionSource.MANUAL;
 
+    // Chỉ giao dịch đồng bộ có ID Casso. Ràng buộc ở bảng ngăn ghi lại cùng ID vào một ví.
+    @Column(name = "casso_transaction_id")
+    private Long cassoTransactionId;
+
     public Transaction(Account account, TransactionType type, BigDecimal amount, LocalDateTime transactionDate, String note, Category category) {
         this(account, type, amount, transactionDate, note, category, TransactionSource.MANUAL);
     }
 
     public Transaction(Account account, TransactionType type, BigDecimal amount, LocalDateTime transactionDate, String note, Category category, TransactionSource source) {
+        this(account, type, amount, transactionDate, note, category, source, null);
+    }
+
+    public Transaction(Account account, TransactionType type, BigDecimal amount, LocalDateTime transactionDate,
+                       String note, Category category, TransactionSource source, Long cassoTransactionId) {
         this.account = account;
         this.type = type;
         this.amount = amount;
@@ -46,6 +56,7 @@ public class Transaction {
         this.note = note;
         this.category = category;
         this.source = source;
+        this.cassoTransactionId = cassoTransactionId;
     }
 
     public Category getCategory() {

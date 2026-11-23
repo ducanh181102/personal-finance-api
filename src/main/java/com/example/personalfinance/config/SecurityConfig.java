@@ -118,6 +118,9 @@ public class SecurityConfig {
                                         "/api/auth/session",
                                         "/api/auth/csrf"
                                 ).permitAll()
+                                // Casso gọi POST từ máy chủ và xác thực bằng chữ ký trong controller.
+                                // Dấu * khớp phần UUID của địa chỉ webhook cấp riêng cho một liên kết.
+                                .requestMatchers(HttpMethod.POST, "/api/webhooks/casso/*").permitAll()
                                 .requestMatchers(HttpMethod.POST, "/api/auth/forgot-password", "/api/auth/reset-password", "/api/auth/request-verify-email", "/api/auth/verify-email").permitAll()
                                 .requestMatchers(
                                         HttpMethod.POST,

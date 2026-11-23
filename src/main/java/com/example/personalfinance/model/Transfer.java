@@ -24,6 +24,9 @@ public class Transfer {
     private LocalDateTime transferDate;
     @Column(nullable = true, length = 255)
     private String note;
+    // Chỉ giao dịch đồng bộ có ID Casso. Ràng buộc ở bảng ngăn ghi lại cùng ID vào một ví.
+    @Column(name = "casso_transfer_id")
+    private Long cassoTransferId;
 
     public Transfer(Account fromAccount, Account toAccount, BigDecimal amount, LocalDateTime transferDate, String note) {
         this.fromAccount = fromAccount;
@@ -31,6 +34,15 @@ public class Transfer {
         this.amount = amount;
         this.transferDate = transferDate;
         this.note = note;
+    }
+
+    public Transfer(Account fromAccount, Account toAccount, BigDecimal amount, LocalDateTime transferDate, String note, Long cassoTransferId) {
+        this.fromAccount = fromAccount;
+        this.toAccount = toAccount;
+        this.amount = amount;
+        this.transferDate = transferDate;
+        this.note = note;
+        this.cassoTransferId = cassoTransferId;
     }
 
     protected Transfer() {

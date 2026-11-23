@@ -4,5 +4,6 @@ public enum TransactionSource {
     MANUAL,
     DEBT_PAYMENT,
     DEBT_PAYMENT_REVERSAL,
-    RECURRING
+    RECURRING,
+    CASSO
 }

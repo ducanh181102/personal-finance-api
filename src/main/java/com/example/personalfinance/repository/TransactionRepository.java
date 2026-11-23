@@ -30,6 +30,8 @@ public interface TransactionRepository extends JpaRepository<Transaction, Intege
 
     boolean existsByAccountId(int accountId);
 
+    boolean existsByAccountIdAndCassoTransactionId(int accountId, long cassoTransactionId);
+
     List<Transaction> findByAccountUserIdAndTransactionDateGreaterThanEqualAndTransactionDateLessThan(
             int userId,
             LocalDateTime from,

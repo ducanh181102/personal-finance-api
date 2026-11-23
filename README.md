@@ -1,8 +1,14 @@
-# Personal Finance API
+# Personal Finance API v2
 
 REST API quản lý tài chính cá nhân với giao dịch thu chi, ví, ngân sách, chuyển tiền, tiết kiệm và công nợ. API phục vụ giao diện React có báo cáo theo tháng, dự báo dòng tiền, hồ sơ người dùng và khôi phục mật khẩu qua email.
 
-Ứng dụng công khai ở [financeducanh.id.vn](https://financeducanh.id.vn). Khi cài bản v1.0.0, dùng cùng tag `v1.0.0` cho API và [frontend](https://github.com/ducanh181102/personal-finance-frontend).
+Ứng dụng công khai ở [financeducanh.id.vn](https://financeducanh.id.vn). Dùng API và frontend cùng phiên bản. Bản v2 nằm trên nhánh chính của hai repo, bản v1 vẫn có ở tag `v1.0.0`. [Mã nguồn frontend](https://github.com/ducanh181102/personal-finance-frontend)
+
+## Mới trong v2
+
+- Liên kết một tài khoản Timo cho mỗi người dùng từ trang **Hồ sơ và bảo mật**.
+- Nhận giao dịch mới qua Casso Flow Webhook V2, tự ghi thu chi hoặc chuyển giữa các ví đã cấu hình và chống ghi trùng khi Casso gửi lại.
+- Gửi email cho khoản chi và chuyển ví từ nguồn Timo sau khi lưu thành công, nếu chủ ví đã xác minh email.
 
 ## Công nghệ
 
@@ -15,7 +21,7 @@ REST API quản lý tài chính cá nhân với giao dịch thu chi, ví, ngân 
 | H2 | Database file cục bộ |
 | Jakarta Validation | Validation dữ liệu đầu vào |
 | Spring Security | Bảo vệ endpoint và phân quyền theo user sở hữu dữ liệu |
-| Spring Mail | Gửi email xác minh, đặt lại mật khẩu và nhắc trả góp qua SMTP |
+| Spring Mail | Gửi email xác minh, đặt lại mật khẩu, nhắc trả góp và thông báo ví liên kết qua SMTP |
 | JJWT | Tạo, kiểm tra JWT Bearer token |
 | Maven Wrapper | Build và chạy kiểm thử |
 
@@ -209,6 +215,27 @@ Bạn cũng có thể đặt `spring.mail.username` và `spring.mail.password` t
 
 Email có mẫu HTML với nút **Đặt mật khẩu mới**, kèm bản văn bản dùng cùng liên kết. Backend lưu bản băm SHA-256 của token. React đọc token từ phần `#token=...` rồi gửi cùng mật khẩu mới tới API. Liên kết dùng một lần trong 15 phút. Đặt lại thành công hết hiệu lực các JWT đã cấp trước đó. [Mẫu email đặt lại mật khẩu](src/main/resources/templates/mail/password-reset.html)
 
+## Liên kết ví Timo qua Casso Flow
+
+### Cấu hình máy chủ
+
+Tạo khóa mã hóa bằng `openssl rand -base64 32` và lưu kết quả vào `CASSO_LINK_ENCRYPTION_KEY` trong `deploy/.env`. Khi chạy cục bộ, đặt biến trong môi trường chạy API. Giữ nguyên khóa khi cập nhật hoặc khôi phục bản sao database để API đọc được các liên kết đã lưu. API dùng khóa này để mã hóa số tài khoản và key bảo mật của từng webhook bằng AES-256-GCM.
+
+Để bật quy tắc chuyển nội bộ cho một người dùng, đặt `CASSO_TRANSFER_OWNER_EMAIL` bằng email đăng nhập Finance của họ. Với mô tả nạp/rút MoMo, đặt thêm `CASSO_MOMO_PHONE` bằng số điện thoại xuất hiện trong mô tả giao dịch. Lưu các giá trị này trong `deploy/.env` để Docker Compose truyền vào API.
+
+### Thiết lập liên kết
+
+1. Trong Casso Flow, kết nối tài khoản Timo và tạo tích hợp **Webhook V2** cho riêng tài khoản đó. Lấy **Key bảo mật** ở bước thiết lập. [Hướng dẫn thiết lập Webhook V2 của Casso](https://flow.casso.vn/docs/v3/webhook/thiet-lap-webhook-thu-cong/)
+2. Trong Finance, mở **Hồ sơ và bảo mật → Ví Timo → Liên kết Timo**. Nhập số tài khoản và key Casso rồi lưu. Lần đầu lưu sẽ tạo ví Timo với số dư mở ví bằng 0.
+3. Sao chép địa chỉ webhook Finance cấp và dán vào **Webhook URL** trên Casso Flow. Bấm **Gọi thử** rồi lưu khi nhận thành công. Lượt gọi thử xác nhận cấu hình mà không ghi vào sổ.
+
+### Cách ghi giao dịch
+
+- API xác thực chữ ký `X-Casso-Signature` và đối chiếu số tài khoản với liên kết. Lượt gửi lại cùng ID được bỏ qua nếu giao dịch đã có trong sổ của ví.
+- Tiền vào được ghi là thu, tiền ra được ghi là chi. Finance tính số dư ví từ sổ giao dịch của ứng dụng. Tích hợp này xử lý sự kiện webhook nhận được, không nhập sao kê cũ khi liên kết.
+- Với người dùng đã bật quy tắc chuyển nội bộ, mô tả `Momo`, `Msb` hoặc mô tả MoMo có số điện thoại và mã nạp/rút đúng chiều sẽ ghi chuyển ví. Cần có đúng một ví đối ứng đang hoạt động với tên tương ứng.
+- Email khoản chi và chuyển ví dùng cấu hình SMTP chung. Backend gửi sau khi database lưu thành công. Lỗi SMTP được ghi vào log và email không tự gửi lại.
+
 ## Sơ đồ quan hệ dữ liệu
 
 ```mermaid
@@ -217,7 +244,9 @@ erDiagram
     User ||..o{ Category : "sở hữu"
     User ||..o{ SavingsGoal : "đặt mục tiêu"
     User ||..o{ Debt : "theo dõi"
+    User ||..o| TimoWalletLink : "liên kết Timo"
 
+    Account ||..o| TimoWalletLink : "ví nhận webhook"
     Account ||..o{ Transaction : "ghi nhận"
     Category ||..o{ Transaction : "phân loại"
     Account ||..o{ RecurringTransaction : "gắn với ví"
@@ -270,6 +299,16 @@ Tất cả request có body JSON cần header `Content-Type: application/json`.
 Khi tạo tài khoản, `type` nhận một trong các mã `CASH` (Tiền mặt), `BANK` (Ngân hàng), `E_WALLET` (Ví điện tử) và `OTHER` (Khác). API vẫn trả về giá trị đã lưu của tài khoản cũ.
 
 Danh sách mặc định chỉ trả tài khoản `ACTIVE`. Dùng `includeArchived=true` để lấy cả tài khoản `ARCHIVED`. Lưu trữ giữ nguyên lịch sử giao dịch và tạm dừng các mẫu định kỳ gắn với tài khoản.
+
+### Ví Timo và webhook
+
+| Method | Đường dẫn | Chức năng |
+| --- | --- | --- |
+| GET | `/api/users/me/timo-wallet` | Đọc thông tin liên kết của người đang đăng nhập |
+| PUT | `/api/users/me/timo-wallet` | Tạo hoặc cập nhật liên kết với `accountNumber` và `webhookSecret` |
+| POST | `/api/webhooks/casso/{webhookId}` | Nhận giao dịch có chữ ký từ Casso Flow |
+
+GET và PUT trả `wallet` gồm `accountId`, `accountLastFour` và `webhookPath`. GET trả `{"wallet":null}` nếu chưa liên kết. Cập nhật liên kết dùng lại ví và địa chỉ webhook đã cấp.
 
 ### Category
 
@@ -659,6 +698,8 @@ Các test hiện kiểm tra:
 - Debt Payment cập nhật số nợ còn lại, đóng/mở debt đúng lúc, chặn trả vượt nợ và chặn user khác truy cập.
 - Khoản trả góp suy ra kỳ kế tiếp, tính đúng phần còn thiếu khi trả một phần kỳ, cảnh báo theo kỳ và tách từng kỳ trong dự báo dòng tiền.
 - Đổi email yêu cầu mật khẩu hiện tại, kết thúc phiên cũ và đặt lại trạng thái xác minh. Email nhắc trả góp chỉ gửi đến địa chỉ đã xác minh và bỏ qua kỳ đã nhắc.
+- Liên kết Timo bảo vệ thông tin tài khoản, kiểm tra chữ ký và số tài khoản, chống ghi trùng kể cả khi nhận đồng thời, ghi đúng thu chi hoặc chuyển ví và chỉ gửi email sau khi lưu thành công.
+- Database H2 cũ giữ dữ liệu khi nâng cấp ràng buộc `TransactionSource` để chấp nhận nguồn `CASSO`.
 
 ## Cấu trúc source
 

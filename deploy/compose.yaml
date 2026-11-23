@@ -9,6 +9,10 @@ services:
       PORT: "10000"
       TZ: Asia/Ho_Chi_Minh
       JWT_SECRET: ${JWT_SECRET:?Đặt JWT_SECRET trong deploy/.env}
+      # Truyền khóa mã hóa dữ liệu Timo từ môi trường Compose vào API. Giá trị mặc định là rỗng.
+      CASSO_LINK_ENCRYPTION_KEY: ${CASSO_LINK_ENCRYPTION_KEY:-}
+      CASSO_TRANSFER_OWNER_EMAIL: ${CASSO_TRANSFER_OWNER_EMAIL:-}
+      CASSO_MOMO_PHONE: ${CASSO_MOMO_PHONE:-}
       PASSWORD_RESET_FRONTEND_URL: https://${PUBLIC_HOST:?Đặt PUBLIC_HOST trong deploy/.env}
       SPRING_MAIL_HOST: ${SPRING_MAIL_HOST:-smtp.gmail.com}
       SPRING_MAIL_PORT: "${SPRING_MAIL_PORT:-587}"

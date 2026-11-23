@@ -17,16 +17,20 @@ import java.util.Optional;
 @Service
 public class AccountService {
     private final CurrentUserService currentUserService;
+    // Dùng để kiểm tra ví có đang được liên kết với Timo.
+    private final TimoWalletLinkRepository timoWalletLinks;
     private final TransactionRepository transactionRepository;
     private final RecurringTransactionRepository recurringTransactionRepository;
     private final TransferRepository transferRepository;
     private final DebtPaymentRepository debtPaymentRepository;
 
     public AccountService(AccountRepository accountRepository,
+                          TimoWalletLinkRepository timoWalletLinks,
                           CurrentUserService currentUserService,
                           TransactionRepository transactionRepository,
                           RecurringTransactionRepository recurringTransactionRepository, TransferRepository transferRepository, DebtPaymentRepository debtPaymentRepository) {
         this.accountRepository = accountRepository;
+        this.timoWalletLinks = timoWalletLinks;
         this.currentUserService = currentUserService;
         this.transactionRepository = transactionRepository;
         this.recurringTransactionRepository = recurringTransactionRepository;
@@ -80,6 +84,10 @@ public class AccountService {
     @Transactional
     public void deleteAccountById(int id) {
         Account account = getOwnedAccountById(id);
+        // Bảo vệ ví mà webhook đang trỏ tới để liên kết vẫn có đích hợp lệ.
+        if (timoWalletLinks.existsByAccountId(id)) {
+            throw new IllegalArgumentException("Không thể xoá ví Timo đã liên kết.");
+        }
         if (transactionRepository.existsByAccountId(id))
             throw new IllegalArgumentException("Không được xóa tài khoản đã có giao dịch.");
         if (recurringTransactionRepository.existsByAccountId(id))

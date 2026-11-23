@@ -11,7 +11,9 @@ import java.util.List;
 public interface AccountRepository extends JpaRepository<Account, Integer> {
     List<Account> findByUserId(Integer id);
     List<Account> findByUserIdAndStatus(Integer id, AccountStatus accountStatus);
+    List<Account> findByUserIdAndStatusAndName(Integer id, AccountStatus accountStatus, String name);
 
     @Query("select coalesce(sum(a.openingBalance), 0) from Account a where a.user.id = :userId")
     BigDecimal sumOpeningBalancesByUserId(int userId);
+
 }

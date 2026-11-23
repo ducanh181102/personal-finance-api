@@ -71,6 +71,17 @@ public class CategoryService {
         }
     }
 
+    Category getOrCreateTimoCategory(User owner, TransactionType type, String note) {
+        // Ghi chú trống hoặc có "chuyen tien" dùng danh mục thu/chi mặc định.
+        boolean systemCategory = note == null || note.contains("chuyen tien");
+        String defaultName = type == TransactionType.EXPENSE ? "CHI QUA TIMO" : "THU QUA TIMO";
+        String name = systemCategory ? defaultName : note;
+        // Dùng danh mục đang hoạt động có ID nhỏ nhất nếu dữ liệu cũ đã có trùng tên.
+        return categoryRepository.findFirstByNameAndTypeAndUserIdAndIsSystemCategoryAndStatusOrderByIdAsc(
+                        name, type, owner.getId(), systemCategory, CategoryStatus.ACTIVE)
+                .orElseGet(() -> categoryRepository.save(new Category(name, type, owner, systemCategory)));
+    }
+
     public Category findCategoryById(int id) {
         return getOwnedCategoryById(id);
     }

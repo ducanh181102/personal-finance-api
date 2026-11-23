@@ -15,6 +15,10 @@ import com.example.personalfinance.repository.TransactionRepository;
 import com.example.personalfinance.repository.TransferRepository;
 import com.example.personalfinance.repository.UserRepository;
 import com.example.personalfinance.security.JwtService;
+import jakarta.mail.Multipart;
+import jakarta.mail.Part;
+import jakarta.mail.Session;
+import jakarta.mail.internet.MimeMessage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -23,7 +27,6 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -41,23 +44,28 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Properties;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.after;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -303,12 +311,16 @@ class TimoWalletIntegrationTest {
 
     @Test
     @DirtiesContext(methodMode = DirtiesContext.MethodMode.AFTER_METHOD)
-    void sendsPaymentAndTransferEmailsOnceAfterPostingCommits() throws Exception {
+    void sendsIncomeExpenseAndTransferEmailsOnceAfterPostingCommits() throws Exception {
+        when(mail.createMimeMessage()).thenAnswer(invocation -> new MimeMessage(Session.getInstance(new Properties())));
         User owner = new User("MoMo test", TRANSFER_OWNER_EMAIL, "test-password-hash");
         owner.markEmailVerified(Instant.now());
         users.save(owner);
         accounts.save(new Account("Momo", AccountType.E_WALLET.name(), BigDecimal.ZERO, owner));
-        String path = link(owner, TEST_KEY).get("webhookPath").asString();
+        JsonNode wallet = link(owner, TEST_KEY);
+        String path = wallet.get("webhookPath").asString();
+        Account timo = accounts.findById(wallet.get("accountId").asInt()).orElseThrow();
+        timo.setName("Timo & <ví> $");
         String unverifiedPath = link(bob, TEST_KEY).get("webhookPath").asString();
         String date = "2026-11-20 15:30:10";
 
@@ -317,22 +329,57 @@ class TimoWalletIntegrationTest {
         webhook(path, TEST_KEY, BANK_ACCOUNT, 62, -50000, date, "Momo").andExpect(status().isOk());
         webhook(path, TEST_KEY, BANK_ACCOUNT, 62, -50000, date, "Momo").andExpect(status().isOk());
         webhook(path, TEST_KEY, BANK_ACCOUNT, 63, 10000).andExpect(status().isOk());
+        webhook(path, TEST_KEY, BANK_ACCOUNT, 63, 10000).andExpect(status().isOk());
         webhook(unverifiedPath, TEST_KEY, BANK_ACCOUNT, 64, -20000).andExpect(status().isOk());
+        webhook(unverifiedPath, TEST_KEY, BANK_ACCOUNT, 66, 15000).andExpect(status().isOk());
         verifyNoInteractions(mail);
 
         TestTransaction.flagForCommit();
         TestTransaction.end();
 
-        ArgumentCaptor<SimpleMailMessage> sent = ArgumentCaptor.forClass(SimpleMailMessage.class);
-        verify(mail, timeout(5000).times(2)).send(sent.capture());
-        for (SimpleMailMessage message : sent.getAllValues()) {
-            assertArrayEquals(new String[]{TRANSFER_OWNER_EMAIL}, message.getTo());
-            assertEquals("finance-notify@example.invalid", message.getFrom());
+        ArgumentCaptor<MimeMessage> sent = ArgumentCaptor.forClass(MimeMessage.class);
+        verify(mail, timeout(5000).times(3)).send(sent.capture());
+        verify(mail, after(200).times(3)).createMimeMessage();
+        var messagesBySubject = new HashMap<String, MimeMessage>();
+        for (MimeMessage message : sent.getAllValues()) {
+            message.saveChanges();
+            assertEquals(1, message.getAllRecipients().length);
+            assertEquals(TRANSFER_OWNER_EMAIL, message.getAllRecipients()[0].toString());
+            assertEquals("finance-notify@example.invalid", message.getFrom()[0].toString());
+            messagesBySubject.put(message.getSubject(), message);
         }
-        assertEquals(List.of("Thông báo chuyển tiền | Finance", "Thông báo thanh toán | Finance"),
-                sent.getAllValues().stream().map(SimpleMailMessage::getSubject).sorted().toList());
-        assertEquals(List.of("Ví Timo vừa ghi nhận khoản chi 20.000 đ.", "Đã chuyển 50.000 đ từ Timo sang Momo."),
-                sent.getAllValues().stream().map(SimpleMailMessage::getText).sorted().toList());
+        MimeMessage income = messagesBySubject.get("Thông báo khoản thu | Finance");
+        MimeMessage expense = messagesBySubject.get("Thông báo thanh toán | Finance");
+        MimeMessage transfer = messagesBySubject.get("Thông báo chuyển tiền | Finance");
+        assertNotNull(income);
+        assertNotNull(expense);
+        assertNotNull(transfer);
+        assertEquals("Ví Timo & <ví> $ vừa ghi nhận khoản thu 10.000 đ.\nThời gian: 15:30 · 20/11/2026",
+                findMailBody(income, "text/plain"));
+        assertEquals("Ví Timo & <ví> $ vừa ghi nhận khoản chi 20.000 đ.\nThời gian: 15:30 · 20/11/2026",
+                findMailBody(expense, "text/plain"));
+        assertEquals("Đã chuyển 50.000 đ từ Timo & <ví> $ sang Momo.\nThời gian: 15:30 · 20/11/2026",
+                findMailBody(transfer, "text/plain"));
+        String incomeHtml = findMailBody(income, "text/html");
+        String expenseHtml = findMailBody(expense, "text/html");
+        String transferHtml = findMailBody(transfer, "text/html");
+        assertNotNull(incomeHtml);
+        assertNotNull(expenseHtml);
+        assertNotNull(transferHtml);
+        assertTrue(incomeHtml.contains("Đã ghi nhận khoản thu"));
+        assertTrue(incomeHtml.contains("10.000 đ"));
+        assertTrue(incomeHtml.contains("Ví nhận tiền"));
+        assertTrue(expenseHtml.contains("Đã ghi nhận khoản chi"));
+        assertTrue(expenseHtml.contains("20.000 đ"));
+        assertTrue(expenseHtml.contains("Ví thanh toán"));
+        assertTrue(transferHtml.contains("Đã ghi nhận chuyển tiền"));
+        assertTrue(transferHtml.contains("50.000 đ"));
+        assertTrue(transferHtml.contains(">Momo</p>"));
+        for (String html : List.of(incomeHtml, expenseHtml, transferHtml)) {
+            assertTrue(html.contains("Timo &amp; &lt;ví&gt; $"));
+            assertTrue(html.contains("15:30 · 20/11/2026"));
+            assertFalse(html.contains("{{"));
+        }
         verifyNoMoreInteractions(mail);
     }
 
@@ -340,12 +387,24 @@ class TimoWalletIntegrationTest {
     void skipsEmailWhenPostingIsRolledBack() throws Exception {
         alice.markEmailVerified(Instant.now());
         String path = link(alice, TEST_KEY).get("webhookPath").asString();
-        webhook(path, TEST_KEY, BANK_ACCOUNT, 65, -20000).andExpect(status().isOk());
+        webhook(path, TEST_KEY, BANK_ACCOUNT, 65, 20000).andExpect(status().isOk());
 
         TestTransaction.flagForRollback();
         TestTransaction.end();
 
-        verify(mail, after(200).never()).send(any(SimpleMailMessage.class));
+        verify(mail, after(200).never()).send(any(MimeMessage.class));
+    }
+
+    private String findMailBody(Part part, String type) throws Exception {
+        if (part.isMimeType(type)) return (String) part.getContent();
+        if (part.isMimeType("multipart/*")) {
+            Multipart parts = (Multipart) part.getContent();
+            for (int i = 0; i < parts.getCount(); i++) {
+                String body = findMailBody(parts.getBodyPart(i), type);
+                if (body != null) return body;
+            }
+        }
+        return null;
     }
 
     private void assertTransfer(List<Transfer> posted, int fromId, int toId, long amount) {

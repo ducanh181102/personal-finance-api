@@ -16,12 +16,10 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
-import java.text.NumberFormat;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -115,8 +113,9 @@ public class TimoWalletService {
 
         // Sau khi xác thực chữ ký mới lấy ví và kiểm tra trạng thái người sở hữu.
         Account account = link.getAccount();
+        User owner = account.getUser();
         // Dừng bằng 403 nếu ví đã lưu trữ hoặc chủ ví đã ngừng hoạt động.
-        if (account.getStatus() != AccountStatus.ACTIVE || !account.getUser().isActive()) {
+        if (account.getStatus() != AccountStatus.ACTIVE || !owner.isActive()) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         }
         if (!Integer.valueOf(0).equals(body.get("error"))
@@ -164,22 +163,20 @@ public class TimoWalletService {
             return;
         }
 
-        String walletName = devEmail.equals(account.getUser().getEmail()) ? transferWalletName(note, type) : null;
+        boolean notifyOwner = owner.getEmailVerifiedAt() != null;
+        String walletName = devEmail.equals(owner.getEmail()) ? transferWalletName(note, type) : null;
         if (walletName == null) {
             transactions.recordTimoTransaction(account, cassoId, amount, type, note, dateTime);
-            // Phát sự kiện sau khi ghi khoản chi. Listener sẽ đợi database commit.
-            if (type == TransactionType.EXPENSE) {
-                publishMail(
-                        account.getUser(),
-                        "Thông báo thanh toán | Finance",
-                        "Ví " + account.getName() + " vừa ghi nhận khoản chi "
-                                + formatAmount(amount) + ".");
+            // Listener gửi thông báo thu hoặc chi sau khi database commit.
+            if (notifyOwner) {
+                eventPublisher.publishEvent(new LinkedWalletMailEvent.Transaction(
+                        owner.getEmail(), account.getName(), type, amount, dateTime));
             }
             return;
         }
 
         List<Account> matchingWallets = accounts.findByUserIdAndStatusAndName(
-                account.getUser().getId(), AccountStatus.ACTIVE, walletName);
+                owner.getId(), AccountStatus.ACTIVE, walletName);
         // Trả 409 để Casso có thể gửi lại sau khi có đúng một ví đối ứng đang hoạt động.
         if (matchingWallets.size() != 1 || matchingWallets.getFirst().getId().equals(account.getId())) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Không xác định được ví chuyển tiền " + walletName + ".");
@@ -188,19 +185,10 @@ public class TimoWalletService {
         Account fromAccount = sign < 0 ? account : otherWallet;
         Account toAccount = sign < 0 ? otherWallet : account;
         transferService.recordTimoTransfer(fromAccount, toAccount, amount, dateTime, note, cassoId);
-        publishMail(account.getUser(), "Thông báo chuyển tiền | Finance",
-                "Đã chuyển " + formatAmount(amount) + " từ "
-                        + fromAccount.getName() + " sang " + toAccount.getName() + ".");
-    }
-
-    private void publishMail(User owner, String subject, String text) {
-        if (owner.getEmailVerifiedAt() != null) {
-            eventPublisher.publishEvent(new LinkedWalletMailEvent(owner.getEmail(), subject, text));
+        if (notifyOwner) {
+            eventPublisher.publishEvent(new LinkedWalletMailEvent.Transfer(
+                    owner.getEmail(), fromAccount.getName(), toAccount.getName(), amount, dateTime));
         }
-    }
-
-    private String formatAmount(BigDecimal amount) {
-        return NumberFormat.getNumberInstance(Locale.forLanguageTag("vi-VN")).format(amount) + " đ";
     }
 
     private String transferWalletName(String note, TransactionType type) {

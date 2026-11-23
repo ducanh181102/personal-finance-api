@@ -234,7 +234,7 @@ Tạo khóa mã hóa bằng `openssl rand -base64 32` và lưu kết quả vào 
 - API xác thực chữ ký `X-Casso-Signature` và đối chiếu số tài khoản với liên kết. Lượt gửi lại cùng ID được bỏ qua nếu giao dịch đã có trong sổ của ví.
 - Tiền vào được ghi là thu, tiền ra được ghi là chi. Finance tính số dư ví từ sổ giao dịch của ứng dụng. Tích hợp này xử lý sự kiện webhook nhận được, không nhập sao kê cũ khi liên kết.
 - Với người dùng đã bật quy tắc chuyển nội bộ, mô tả `Momo`, `Msb` hoặc mô tả MoMo có số điện thoại và mã nạp/rút đúng chiều sẽ ghi chuyển ví. Cần có đúng một ví đối ứng đang hoạt động với tên tương ứng.
-- Email khoản chi và chuyển ví dùng cấu hình SMTP chung. Backend gửi sau khi database lưu thành công. Lỗi SMTP được ghi vào log và email không tự gửi lại.
+- Email khoản thu, khoản chi và chuyển ví dùng cấu hình SMTP chung. Backend gửi đến địa chỉ đã xác minh sau khi lưu giao dịch thành công. Nếu SMTP báo lỗi, backend ghi log.
 
 Đã xác nhận email thông báo ví Timo đến hộp thư qua Amazon SES trên bản triển khai thực tế.
 
